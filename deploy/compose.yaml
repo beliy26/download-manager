@@ -1,0 +1,10 @@
+services:
+  download-manager:
+    image: download-manager:latest
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - /mnt/data/Downloads:/app/downloads
+      - ./data:/app/dm/data

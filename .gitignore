@@ -1,0 +1,14 @@
+/.codex/
+/.playwright-mcp/
+/downloads/
+/dm/data/
+/deploy/data/
+/deploy/downloads/
+/deploy/*.tar
+/deploy/*.tar.gz
+/__pycache__/
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*

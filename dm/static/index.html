@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Менеджер загрузок</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101318; --panel: #171c23; --panel2: #202731; --line: #303945;
+    --text: #edf2f7; --muted: #a3afbf; --accent: #8af0d0; --ok: #66dba5;
+    --err: #ff9a9f;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, 'Segoe UI', Arial, sans-serif;
+  }
+  .wrap { max-width: 1264px; margin: 0 auto; padding: 0 20px 60px; }
+  .sticky-panel { position: sticky; top: 0; z-index: 1;
+    background: var(--bg); padding-bottom: 12px; margin-bottom: 6px; }
+  header { display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; flex-wrap: wrap; margin: 0 0 12px; padding: 12px 0;
+    background: var(--bg); box-shadow: 0 1px var(--line); }
+  header h1 { font-size: clamp(22px, 4vw, 31px); margin: 0; letter-spacing: -.025em; }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 20px; margin-bottom: 18px;
+  }
+  .card h2 { margin: 0; font-size: 17px; font-weight: 650; }
+  .speed-card { display: grid; grid-template-columns: minmax(180px, 26%) minmax(0, 1fr);
+    gap: 20px; align-items: center; padding: 22px; margin-bottom: 0;
+    background: linear-gradient(110deg, #1a2a2a, var(--panel) 55%); }
+  .speed-card h2 { font-size: 13px; color: var(--muted); }
+  .speed-value { display: block; font-size: clamp(27px, 4vw, 40px); font-weight: 650;
+    letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+  .speed-counts { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 4px 0 0;
+    color: var(--muted); font-size: 12px; }
+  .speed-counts div { display: flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+  .speed-counts dd { margin: 0; color: var(--text); font-weight: 650;
+    font-variant-numeric: tabular-nums; }
+  .speed-chart { display: grid; grid-template-columns: minmax(0, 1fr) 76px;
+    column-gap: 8px; }
+  .speed-chart canvas { display: block; width: 100%; height: 110px; }
+  .chart-scale, .chart-time { display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .chart-scale { flex-direction: column; white-space: nowrap; }
+  .chart-time { margin-top: 5px; }
+  button, select, input[type=number], input[type=url], input[type=search] {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--text); padding: 9px 14px; font-size: 14px; cursor: pointer;
+  }
+  input[type=number] { width: 100px; cursor: text; }
+  input[type=search] { cursor: text; min-width: 0; width: min(100%, 240px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #10251e; font-weight: 700; }
+  button:not(:disabled):hover { filter: brightness(1.15); }
+  :is(button, input, select):disabled { opacity: .5; cursor: default; }
+  :is(button, input, select, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.small { flex: 0 0 32px; width: 32px; height: 32px; padding: 0; font-size: 14px; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .task-toolbar { display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .task-filters { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, max-content);
+    gap: 8px; max-width: 100%; }
+  #taskSearch, #taskStatus { width: 100%; min-width: 0; }
+  .mobile-sort { display: none; gap: 8px; }
+  #taskCount { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 500; }
+
+  dialog {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    color: var(--text); padding: 0; width: min(520px, calc(100vw - 32px));
+  }
+  dialog::backdrop { background: rgba(5, 8, 15, .7); backdrop-filter: blur(2px); }
+  dialog form { padding: 20px; }
+  dialog h2 { margin: 0 0 16px; font-size: 17px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #connectionError { padding: clamp(20px, 5vw, 36px); text-align: center; }
+  #connectionError::backdrop { background: rgba(5, 8, 15, .55); backdrop-filter: blur(7px); }
+  #connectionError h2 { margin: 0 0 8px; font-size: clamp(21px, 5vw, 28px); white-space: normal; }
+  #connectionError p { margin: 0; color: var(--muted); font-size: 17px; }
+  .fld { margin-bottom: 14px; }
+  .fld > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .fld input[type=url] {
+    width: 100%; background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 8px; color: var(--text); padding: 10px 12px; font-size: 14px;
+  }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row label.chk { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+  .dlg-err { color: var(--err); font-size: 13px; min-height: 18px; margin-top: 8px; }
+  .dlg-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  .status-col, .progress-col, .size-col, .speed-col { width: 12%; }
+  .eta-col { width: 9%; }
+  .actions-col { width: 162px; }
+  th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600;
+       background: #1c232c; padding: 9px 8px; }
+  th:first-child { border-radius: 8px 0 0 8px; }
+  th:last-child { border-radius: 0 8px 8px 0; }
+  .sort-button { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px;
+    background: transparent; border: 0; color: inherit; font: inherit; padding: 2px 0;
+    text-align: left; }
+  .sort-arrow { color: var(--muted); }
+  th[aria-sort] .sort-arrow { color: var(--accent); }
+  td { padding: 12px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tbody tr:hover { background: #1c232b; }
+  .name a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text); text-decoration: none; font-size: 14px; }
+  .name a:hover { color: var(--accent); }
+  .badge {
+    display: inline-block; padding: 3px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 600;
+  }
+  .b-downloading { background: #203d3a; color: var(--accent); }
+  .b-queued      { background: #2c3350; color: #a9b4d8; }
+  .queue-badge { border-color: #445273; cursor: pointer; text-align: left; }
+  .b-paused      { background: #4a3a1d; color: #f5c26b; }
+  .b-completed   { background: #16452f; color: #52e39b; }
+  .b-error       { background: #4d2228; color: #ff8f97; }
+  .b-canceled    { background: #333a4d; color: #98a3bd; }
+  .bar { width: 100%; height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; transition: width .4s; }
+  .bar.done i { background: var(--ok); width: 100% !important; }
+  .bar.paused i { background: #f5c26b; }
+  .bar.error i { background: var(--err); }
+  .bar.unknown i { animation: slide 1.2s infinite linear; width: 40% !important; }
+  @keyframes slide { from { margin-left: -40%; } to { margin-left: 100%; } }
+  .num { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; font-size: 13px; }
+  .sub { font-size: 11px; color: var(--muted); }
+  .muted { color: var(--muted); }
+  .err { color: var(--err); font-size: 12px; overflow-wrap: anywhere; }
+  .actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 0; }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; max-width: calc(100vw - 40px);
+    overflow-wrap: anywhere; background: var(--panel2);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px;
+    font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+  @media (max-width: 850px) {
+    .mobile-sort { display: flex; flex-wrap: wrap; grid-column: 1 / -1; }
+    table, tbody { display: block; }
+    colgroup { display: none; }
+    thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+    tbody { display: grid; gap: 10px; }
+    tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px;
+      background: #1b222a; }
+    td { padding: 0; border: 0; min-width: 0; }
+    td[data-label]::before { content: attr(data-label); display: block;
+      font-size: 11px; color: var(--muted); }
+    .name, .progress, .task-actions { grid-column: 1 / -1; }
+    .task-actions .actions { justify-content: flex-start; }
+  }
+  @media (max-width: 560px) {
+    .wrap { padding-inline: 12px; }
+    .card { padding: 14px; }
+    .speed-card { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .speed-chart canvas { height: 85px; }
+    .task-filters { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 45%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bar i, .toast { transition: none; }
+    .bar.unknown i { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="sticky-panel">
+  <header>
+    <h1>Менеджер загрузок</h1>
+    <div class="header-actions">
+      <button class="primary" id="addBtn" type="button">+ Новая загрузка</button>
+      <button id="queueBtn" type="button" disabled>Настройки очереди</button>
+    </div>
+  </header>
+
+  <section class="card speed-card" aria-labelledby="speedTitle">
+    <div>
+      <h2 id="speedTitle">Общая скорость скачивания</h2>
+      <strong class="speed-value" id="gspeed">—</strong>
+      <dl class="speed-counts">
+        <div><dt>Скачивается</dt><dd id="downloadingCount">—</dd></div>
+        <div><dt>На паузе</dt><dd id="pausedCount">—</dd></div>
+        <div><dt>В очереди</dt><dd id="queuedCount">—</dd></div>
+      </dl>
+    </div>
+    <div class="speed-chart" aria-hidden="true">
+      <canvas id="speedChart"></canvas>
+      <div class="chart-scale"><span id="speedMax"></span><span id="speedMid"></span><span>0 Б/с</span></div>
+      <div class="chart-time"><span>60 с назад</span><span>Сейчас</span></div>
+    </div>
+  </section>
+  </div>
+
+  <dialog id="addDialog">
+    <form id="addForm" novalidate>
+      <h2 id="dlgTitle">Новая загрузка</h2>
+      <div class="fld" id="urlField">
+        <span>Ссылка (URL)</span>
+        <input id="url" type="url" placeholder="https://example.com/file.zip" spellcheck="false" autofocus>
+      </div>
+      <div class="fld">
+        <span>Ограничение скорости (суммарно на все потоки)</span>
+        <div class="row">
+          <label class="chk"><input type="checkbox" id="noLimit" checked> без ограничений</label>
+          <input type="number" id="limitVal" min="1" step="1" disabled>
+          <select id="limitUnit" disabled>
+            <option value="1024">КБ/с</option>
+            <option value="1048576">МБ/с</option>
+          </select>
+        </div>
+      </div>
+      <div class="fld">
+        <span>Потоки (параллельные соединения, до 16)</span>
+        <input type="number" id="threads" min="1" max="16" step="1" value="4">
+        <div class="hint">Несколько потоков ускоряют загрузку, если сервер поддерживает Range;
+          лимит скорости при этом делится между всеми потоками.</div>
+      </div>
+      <div class="fld" id="queuePositionField" hidden>
+        <label for="queuePosition">Позиция в очереди</label>
+        <input id="queuePosition" type="number" min="1" step="1" aria-describedby="queuePositionHint">
+        <div class="hint" id="queuePositionHint">Задача с позицией 1 запустится следующей.</div>
+      </div>
+      <div class="dlg-err" id="dlgErr"></div>
+      <div class="dlg-actions">
+        <button type="button" id="cancelBtn">Отмена</button>
+        <button class="primary" type="submit" id="dlgOk">Добавить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="queueDialog" aria-labelledby="queueTitle">
+    <form id="queueForm">
+      <h2 id="queueTitle">Настройки очереди</h2>
+      <div class="fld">
+        <label for="maxConcurrent">Максимум одновременных загрузок</label>
+        <input id="maxConcurrent" type="number" min="1" max="16" step="1" required>
+        <div class="hint">При снижении лимита активные загрузки продолжатся, а новые дождутся свободного места.</div>
+      </div>
+      <div class="dlg-err" id="queueErr" role="alert"></div>
+      <div class="dlg-actions">
+        <button type="button" id="queueCancel">Отмена</button>
+        <button class="primary" type="submit" id="queueSave">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deleteDialog" aria-labelledby="deleteTitle">
+    <form id="deleteForm">
+      <h2 id="deleteTitle">Удалить загрузку?</h2>
+      <p id="deleteName" style="overflow-wrap: anywhere"></p>
+      <div class="dlg-err" id="deleteErr" role="alert"></div>
+      <div class="dlg-actions">
+        <button type="button" id="deleteCancel" autofocus>Отмена</button>
+        <button type="submit" value="false">Только задачу</button>
+        <button type="submit" value="true" style="color: var(--err)">Задачу и файл</button>
+      </div>
+    </form>
+  </dialog>
+
+  <section class="card" aria-labelledby="taskTitle">
+    <div class="task-toolbar">
+      <h2 id="taskTitle">Загрузки <span id="taskCount"></span></h2>
+      <div class="task-filters">
+        <input id="taskSearch" type="search" placeholder="Поиск по имени файла" aria-label="Поиск по имени файла">
+        <select id="taskStatus" aria-label="Фильтр по статусу">
+          <option value="">Все статусы</option>
+          <option value="downloading">Загружаются</option>
+          <option value="queued">В очереди</option>
+          <option value="paused">На паузе</option>
+          <option value="completed">Готовы</option>
+          <option value="error">С ошибками</option>
+          <option value="canceled">Отменены</option>
+        </select>
+        <div class="mobile-sort">
+          <select id="taskSort" aria-label="Столбец сортировки">
+            <option value="">По умолчанию</option>
+            <option value="name">Файл</option>
+            <option value="status">Статус</option>
+            <option value="progress">Прогресс</option>
+            <option value="size">Размер</option>
+            <option value="speed">Скорость</option>
+            <option value="eta">Осталось</option>
+          </select>
+          <button type="button" id="sortDirection" disabled>По возрастанию</button>
+        </div>
+      </div>
+    </div>
+    <div id="taskArea">
+      <div class="empty" id="taskEmpty">Загружаем список…</div>
+      <table id="taskTable" aria-labelledby="taskTitle" hidden>
+        <colgroup><col><col class="status-col"><col class="progress-col">
+          <col class="size-col"><col class="speed-col"><col class="eta-col"><col class="actions-col"></colgroup>
+        <thead><tr>
+          <th><button type="button" class="sort-button" data-sort="name">Файл <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+          <th><button type="button" class="sort-button" data-sort="status">Статус <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+          <th><button type="button" class="sort-button" data-sort="progress">Прогресс <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+          <th><button type="button" class="sort-button" data-sort="size">Размер <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+          <th><button type="button" class="sort-button" data-sort="speed">Скорость <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+          <th><button type="button" class="sort-button" data-sort="eta">Осталось <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+          <th>Действия</th>
+        </tr></thead>
+        <tbody id="taskRows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+<dialog id="connectionError" aria-labelledby="connectionTitle" aria-describedby="connectionMessage">
+  <h2 id="connectionTitle">Связь с сервером потеряна.</h2>
+  <p id="connectionMessage">Повторяем подключение…</p>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function fmtBytes(n) {
+  if (n == null) return '—';
+  const u = ['Б','КБ','МБ','ГБ','ТБ'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(n >= 100 ? 0 : 1) : Math.round(n)) + ' ' + u[i];
+}
+const fmtSpeed = n => n > 0 ? fmtBytes(n) + '/с' : '—';
+const fmtLimit = b => b > 0 ? fmtBytes(b) + '/с' : '∞';
+
+function fmtEta(t) {
+  if (!t.total || !t.speed) return '—';
+  const s = Math.max(0, Math.round((t.total - t.done) / t.speed));
+  if (s < 60) return s + ' с';
+  if (s < 3600) return Math.floor(s / 60) + ' мин ' + (s % 60) + ' с';
+  return Math.floor(s / 3600) + ' ч ' + Math.floor(s % 3600 / 60) + ' мин';
+}
+
+const STATUS = {
+  queued: 'В очереди', downloading: 'Загрузка', paused: 'Пауза',
+  completed: 'Готово', error: 'Ошибка', canceled: 'Отменено',
+};
+
+function toast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: {'Content-Type': 'application/json'}, ...opts });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch {}
+    throw new Error(msg);
+  }
+  return r.status === 204 ? null : r.json().catch(() => null);
+}
+
+let lastState = null;
+let dlgMode = 'add';   // 'add' | 'edit'
+let dlgTask = null;
+let dlgInitial = null;
+const speedWindow = 60_000;
+let speedSamples = [];
+
+function drawSpeed(now = performance.now()) {
+  const canvas = $('speedChart');
+  const { width, height } = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  const start = now - speedWindow;
+  const peak = Math.max(1024, ...speedSamples.map(sample => sample.speed));
+  const max = 2 ** Math.ceil(Math.log2(peak));
+  $('speedMax').textContent = fmtSpeed(max);
+  $('speedMid').textContent = fmtSpeed(max / 2);
+
+  const colors = getComputedStyle(canvas);
+  const top = 2;
+  const bottom = height - 2;
+  ctx.strokeStyle = colors.getPropertyValue('--line');
+  ctx.beginPath();
+  for (const y of [top, height / 2, bottom]) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+  }
+  ctx.stroke();
+  if (!speedSamples.length) return;
+
+  const points = speedSamples.map(({ time, speed }) => [
+    2 + (time - start) / speedWindow * (width - 4),
+    bottom - speed / max * (bottom - top),
+  ]);
+  const [firstX, firstY] = points[0];
+  const [lastX, lastY] = points.at(-1);
+  const line = new Path2D();
+  line.moveTo(firstX, firstY);
+  for (const [x, y] of points.slice(1)) line.lineTo(x, y);
+  const area = new Path2D(line);
+  area.lineTo(lastX, bottom);
+  area.lineTo(firstX, bottom);
+  area.closePath();
+  ctx.fillStyle = colors.getPropertyValue('--accent');
+  ctx.globalAlpha = .17;
+  ctx.fill(area);
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = 2;
+  ctx.stroke(line);
+  ctx.beginPath();
+  ctx.arc(lastX, lastY, 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+new ResizeObserver(() => drawSpeed()).observe($('speedChart'));
+
+function rowCells(t) {
+  const pct = t.total ? Math.min(100, t.done * 100 / t.total) : 0;
+  const barCls = t.status === 'completed' ? 'done'
+    : (!t.total && t.status === 'downloading' ? 'unknown' : t.status);
+  const progressValue = t.status === 'completed' ? 'aria-valuenow="100"'
+    : (t.total ? `aria-valuenow="${pct.toFixed(1)}"` : '');
+  const acts = [];
+  if (t.status === 'queued' || t.status === 'downloading')
+    acts.push(`<button class="small" data-a="pause" data-id="${t.id}" title="Пауза">⏸</button>`);
+  if (t.status === 'paused' || t.status === 'error')
+    acts.push(`<button class="small" data-a="resume" data-id="${t.id}" title="Продолжить" aria-label="Продолжить">▶</button>`);
+  if (t.status !== 'completed' && t.status !== 'canceled')
+    acts.push(`<button class="small" data-a="settings" data-id="${t.id}" title="Скорость и потоки">⚙</button>`);
+  if (t.status === 'queued' || t.status === 'downloading' ||
+      t.status === 'paused' || t.status === 'error')
+    acts.push(`<button class="small" data-a="cancel" data-id="${t.id}" title="Отменить">✕</button>`);
+  acts.push(`<button class="small" data-a="delete" data-id="${t.id}" title="Удалить задачу">🗑</button>`);
+  const size = t.total ? `${fmtBytes(t.done)} / ${fmtBytes(t.total)} (${pct.toFixed(0)}%)`
+                       : fmtBytes(t.done);
+  const sub = t.status !== 'completed' && t.status !== 'canceled'
+    ? `<div class="sub">лимит ${fmtLimit(t.speed_limit)} · ${t.threads} пот.</div>` : '';
+  const badge = t.queue_position
+    ? `<button type="button" class="badge b-queued queue-badge" data-a="queue" data-id="${t.id}" title="Изменить позицию в очереди">В очереди · ${t.queue_position}</button>`
+    : `<span class="badge b-${t.status}">${STATUS[t.status] || t.status}</span>`;
+  return `
+    <td class="name"><a href="${esc(t.url)}" target="_blank" title="${esc(t.filename || t.url)}">${esc(t.filename || t.url)}</a>
+      ${t.error ? `<div class="err">${esc(t.error)}</div>` : ''}</td>
+    <td>${badge}</td>
+    <td class="progress"><div class="bar ${barCls}" role="progressbar" aria-label="Прогресс загрузки" ${progressValue}><i style="width:${pct}%"></i></div></td>
+    <td class="num" data-label="Размер">${size}</td>
+    <td class="num" data-label="Скорость">${t.status === 'downloading' ? fmtSpeed(t.speed) : '—'}${sub}</td>
+    <td class="num muted" data-label="Осталось">${t.status === 'downloading' ? fmtEta(t) : '—'}</td>
+    <td class="task-actions"><div class="actions">${acts.join('')}</div></td>`;
+}
+
+const sortValues = {
+  name: task => task.filename || task.url,
+  status: task => STATUS[task.status] || task.status,
+  progress: task => task.status === 'completed' ? 100 : (task.total ? task.done * 100 / task.total : null),
+  size: task => task.total || null,
+  speed: task => task.status === 'downloading' ? task.speed : null,
+  eta: task => task.status === 'downloading' && task.total && task.speed > 0
+    ? Math.max(0, task.total - task.done) / task.speed : null,
+};
+const nameOrder = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+let sortKey = '';
+let sortDirection = 1;
+
+function setTaskSort(key, direction) {
+  sortKey = key;
+  sortDirection = direction;
+  $('taskSort').value = key;
+  $('sortDirection').disabled = !key;
+  $('sortDirection').textContent = direction === 1 ? 'По возрастанию' : 'По убыванию';
+  document.querySelectorAll('.sort-button').forEach(button => {
+    const active = button.dataset.sort === key;
+    const heading = button.closest('th');
+    if (active) heading.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+    else heading.removeAttribute('aria-sort');
+    button.querySelector('.sort-arrow').textContent = active ? (direction === 1 ? '↑' : '↓') : '↕';
+  });
+  renderTasks();
+}
+
+$('taskTable').addEventListener('click', event => {
+  const button = event.target.closest('.sort-button');
+  if (!button) return;
+  const key = button.dataset.sort;
+  setTaskSort(key, key === sortKey ? -sortDirection : 1);
+});
+$('taskSort').addEventListener('change', event => setTaskSort(event.target.value, 1));
+$('sortDirection').addEventListener('click', () => setTaskSort(sortKey, -sortDirection));
+
+function renderTasks() {
+  if (!lastState) return;
+  const { tasks } = lastState;
+  const search = $('taskSearch').value.trim().toLocaleLowerCase('ru');
+  const status = $('taskStatus').value;
+  const visible = tasks.filter(task =>
+    (!status || task.status === status) &&
+    (task.filename || task.url).toLocaleLowerCase('ru').includes(search));
+  if (sortKey) {
+    const value = sortValues[sortKey];
+    visible.sort((a, b) => {
+      if (sortKey === 'status') {
+        const completedLast = Number(a.status === 'completed') - Number(b.status === 'completed');
+        if (completedLast) return completedLast;
+        if (a.status === 'queued' && b.status === 'queued' && a.queue_position && b.queue_position)
+          return (a.queue_position - b.queue_position) * sortDirection;
+      }
+      const first = value(a), second = value(b);
+      if (first == null || second == null) return Number(first == null) - Number(second == null);
+      const order = typeof first === 'string' ? nameOrder.compare(first, second) : first - second;
+      return order * sortDirection;
+    });
+  }
+  $('taskCount').textContent = search || status ? `${visible.length} / ${tasks.length}` : tasks.length;
+  $('taskTable').hidden = !visible.length;
+  $('taskEmpty').hidden = !!visible.length;
+  $('taskEmpty').textContent = search || status
+    ? 'По заданным условиям ничего не найдено'
+    : 'Загрузок пока нет. Добавьте ссылку через «Новая загрузка».';
+
+  const body = $('taskRows');
+  const focused = body.contains(document.activeElement) ? document.activeElement : null;
+  const existing = new Map(Array.from(body.rows, row => [row.dataset.id, row]));
+  const next = document.createElement('tr');
+  visible.forEach((task, index) => {
+    let row = existing.get(task.id);
+    const markup = rowCells(task);
+    if (!row) {
+      row = document.createElement('tr');
+      row.dataset.id = task.id;
+      row.innerHTML = markup;
+    } else if (row.markup !== markup) {
+      next.innerHTML = markup;
+      Array.from(next.cells).forEach((cell, cellIndex) => {
+        const current = row.cells[cellIndex];
+        if (current.innerHTML === cell.innerHTML) return;
+        if (current.classList.contains('progress')) {
+          const bar = current.firstElementChild;
+          const updated = cell.firstElementChild;
+          bar.className = updated.className;
+          bar.firstElementChild.style.width = updated.firstElementChild.style.width;
+          const value = updated.getAttribute('aria-valuenow');
+          if (value === null) bar.removeAttribute('aria-valuenow');
+          else bar.setAttribute('aria-valuenow', value);
+          return;
+        }
+        const focusedAction = current.contains(document.activeElement)
+          ? document.activeElement.dataset.a : null;
+        current.innerHTML = cell.innerHTML;
+        if (focusedAction) {
+          const buttons = Array.from(current.querySelectorAll('button'));
+          (buttons.find(button => button.dataset.a === focusedAction) || buttons[0])?.focus();
+        }
+      });
+    }
+    row.markup = markup;
+    if (body.rows[index] !== row) body.insertBefore(row, body.rows[index] || null);
+    existing.delete(task.id);
+  });
+  existing.forEach(row => row.remove());
+  if (focused?.isConnected && document.activeElement === document.body) focused.focus({preventScroll: true});
+}
+
+$('taskSearch').addEventListener('input', renderTasks);
+$('taskStatus').addEventListener('change', renderTasks);
+
+function render(state) {
+  lastState = state;
+  const counts = { downloading: 0, paused: 0, queued: 0 };
+  for (const task of state.tasks) {
+    if (Object.hasOwn(counts, task.status)) counts[task.status]++;
+  }
+  for (const [status, count] of Object.entries(counts)) {
+    $(status + 'Count').textContent = count;
+  }
+  $('queueBtn').disabled = false;
+  const now = performance.now();
+  const speed = state.global_speed || 0;
+  $('gspeed').textContent = speed ? fmtSpeed(speed) : '0 Б/с';
+  speedSamples = speedSamples.filter(sample => sample.time >= now - speedWindow);
+  if (!speedSamples.length || now - speedSamples.at(-1).time >= 750)
+    speedSamples.push({ time: now, speed });
+  drawSpeed(now);
+
+  renderTasks();
+}
+
+$('taskArea').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-a]');
+  if (!btn) return;
+  const { a, id } = btn.dataset;
+  if (a === 'settings' || a === 'queue') {
+    openDialog('edit', lastState?.tasks.find(t => t.id === id));
+    if (a === 'queue') $('queuePosition').focus();
+    return;
+  }
+  if (a === 'delete') {
+    const task = lastState.tasks.find(t => t.id === id);
+    $('deleteForm').dataset.id = id;
+    $('deleteName').textContent = task.filename || task.url;
+    $('deleteErr').textContent = '';
+    $('deleteDialog').showModal();
+    return;
+  }
+  try {
+    await api(`/api/tasks/${id}/${a}`, { method: 'POST' });
+  } catch (err) { toast('Ошибка: ' + err.message); }
+  refresh();
+});
+
+$('queueBtn').addEventListener('click', () => {
+  $('maxConcurrent').value = lastState.settings.max_concurrent;
+  $('queueErr').textContent = '';
+  $('queueDialog').showModal();
+});
+$('queueCancel').addEventListener('click', () => $('queueDialog').close());
+$('queueForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const save = $('queueSave');
+  save.disabled = true;
+  try {
+    const settings = await api('/api/settings', {
+      method: 'PUT', body: JSON.stringify({ max_concurrent: $('maxConcurrent').valueAsNumber }),
+    });
+    lastState.settings = settings;
+    $('queueDialog').close();
+    refresh();
+  } catch (err) {
+    $('queueErr').textContent = err.message;
+  } finally {
+    save.disabled = false;
+  }
+});
+
+$('deleteCancel').addEventListener('click', () => $('deleteDialog').close());
+$('deleteForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const buttons = $('deleteForm').querySelectorAll('button[type=submit]');
+  buttons.forEach(button => button.disabled = true);
+  const id = $('deleteForm').dataset.id;
+  const deleteFile = e.submitter?.value === 'true';
+  try {
+    await api(`/api/tasks/${id}?delete_file=${deleteFile}`, { method: 'DELETE' });
+    $('deleteDialog').close();
+    refresh();
+  } catch (err) {
+    $('deleteErr').textContent = err.message;
+  } finally {
+    buttons.forEach(button => button.disabled = false);
+  }
+});
+
+// ------------------------------------------------------------ диалог
+function fillLimitFields(bytes) {
+  $('noLimit').checked = !bytes;
+  $('limitVal').disabled = !bytes;
+  $('limitUnit').disabled = !bytes;
+  if (bytes) {
+    const mb = bytes / 1048576;
+    if (mb >= 1) { $('limitVal').value = Math.round(mb); $('limitUnit').value = '1048576'; }
+    else { $('limitVal').value = Math.max(1, Math.round(bytes / 1024)); $('limitUnit').value = '1024'; }
+  }
+}
+
+function selectedLimit() {
+  return $('noLimit').checked ? 0
+    : Math.max(1, Math.round(+$('limitVal').value || 1)) * +$('limitUnit').value;
+}
+
+function openDialog(mode, task) {
+  dlgMode = mode; dlgTask = task || null;
+  $('dlgErr').textContent = '';
+  $('urlField').hidden = mode !== 'add';
+  $('dlgTitle').textContent = mode === 'add'
+    ? 'Новая загрузка' : `Параметры: ${task?.filename || task?.url || ''}`;
+  $('dlgOk').textContent = mode === 'add' ? 'Добавить' : 'Применить';
+  fillLimitFields(mode === 'add' ? 0 : (task?.speed_limit || 0));
+  $('threads').value = mode === 'add' ? 4 : (task?.threads ?? 1);
+  dlgInitial = { speed_limit: selectedLimit(), threads: $('threads').valueAsNumber };
+  $('queuePositionField').hidden = !task?.queue_position;
+  $('queuePosition').value = task?.queue_position ?? '';
+  $('queuePosition').max = lastState?.tasks.filter(item => item.queue_position).length || 1;
+  $('addDialog').showModal();
+  if (mode === 'add') $('url').focus();
+}
+
+$('addBtn').addEventListener('click', () => {
+  $('url').value = '';
+  openDialog('add');
+});
+$('cancelBtn').addEventListener('click', () => $('addDialog').close());
+$('noLimit').addEventListener('change', () => fillLimitFields(
+  $('noLimit').checked ? 0 : (+$('limitVal').value || 512) * +$('limitUnit').value));
+
+$('addForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('dlgOk').disabled = true;
+  const speed_limit = selectedLimit();
+  const threads = Math.max(1, Math.min(16, Math.round(+$('threads').value || 1)));
+  try {
+    if (dlgMode === 'add') {
+      const url = $('url').value.trim();
+      if (!/^https?:\/\//i.test(url))
+        throw new Error('URL должен начинаться с http:// или https://');
+      await api('/api/tasks', { method: 'POST', body: JSON.stringify({ url, speed_limit, threads }) });
+      $('url').value = '';
+      $('taskSearch').value = '';
+      $('taskStatus').value = '';
+    } else {
+      const body = {};
+      if (speed_limit !== dlgInitial.speed_limit) body.speed_limit = speed_limit;
+      if (threads !== dlgInitial.threads) body.threads = threads;
+      if (dlgTask.queue_position != null) {
+        const position = $('queuePosition');
+        if (!position.value || !position.checkValidity())
+          throw new Error(`Укажите позицию от 1 до ${position.max}`);
+        if (position.valueAsNumber !== dlgTask.queue_position)
+          body.queue_position = position.valueAsNumber;
+      }
+      await api(`/api/tasks/${dlgTask.id}`, { method: 'PATCH',
+        body: JSON.stringify(body) });
+    }
+  } catch (err) {
+    $('dlgErr').textContent = err.message;
+    return;
+  } finally {
+    $('dlgOk').disabled = false;
+  }
+  $('addDialog').close();
+  refresh();
+});
+
+let refreshing = false;
+const connectionDialog = $('connectionError');
+connectionDialog.addEventListener('cancel', event => event.preventDefault());
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    render(await api('/api/state', { signal: AbortSignal.timeout(5000) }));
+    if (connectionDialog.open) connectionDialog.close();
+  } catch {
+    if (!connectionDialog.open) connectionDialog.showModal();
+  } finally {
+    refreshing = false;
+  }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>
