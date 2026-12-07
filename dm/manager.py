@@ -20,6 +20,7 @@ import httpx
 
 CHUNK = 1 << 16  # 64 KiB
 MIN_SEGMENTED = 1 << 20  # дробить на сегменты только файлы от 1 МБ
+RATE_BATCH_SECONDS = 0.025  # набирать порцию примерно за 25 мс
 _INVALID_FILENAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -40,20 +41,26 @@ class RateLimiter:
 
     async def take(self, want: int) -> int:
         """Дождаться разрешения скачать 1..want байт, вернуть разрешённое число."""
-        if self.rate <= 0:
-            return want
         while True:
+            if self.rate <= 0:
+                return want
             async with self._lock:
+                rate = self.rate
+                if rate <= 0:
+                    return want
                 now = time.monotonic()
                 self.tokens = min(self.capacity,
-                                  self.tokens + (now - self.updated) * self.rate)
+                                  self.tokens + (now - self.updated) * rate)
                 self.updated = now
-                take = min(want, int(self.tokens))
-                if take >= 1:
+                # Выдача по одному байту при исчерпанном бакете создаёт лишние
+                # пробуждения цикла событий и мелкие записи на диск.
+                batch = min(want, self.capacity, max(1, int(rate * RATE_BATCH_SECONDS)))
+                if self.tokens >= batch:
+                    take = min(want, int(self.tokens))
                     self.tokens -= take
                     return take
-                wait = (1.0 - self.tokens) / self.rate
-            await asyncio.sleep(min(wait, 0.5))
+                wait = (batch - self.tokens) / rate
+            await asyncio.sleep(min(wait, 0.1))
 
 
 class Task:
